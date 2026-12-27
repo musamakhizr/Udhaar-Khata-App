@@ -54,3 +54,7 @@ React Native and Expo SDK 58, TypeScript, and SQLite on the phone.
 - It was used in a browser. It has not been tried on a real phone yet.
 
 The names and amounts in the app are invented examples.
+
+## License
+
+MIT. You may use, change and share this code, also in paid products, as long as you keep the copyright notice. See [LICENSE](LICENSE).
