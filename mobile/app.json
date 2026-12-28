@@ -2,10 +2,10 @@
   "expo": {
     "name": "Udhaar Khata",
     "slug": "udhaar-khata",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "backgroundColor": "#0f3d2e",
     "ios": {
       "supportsTablet": true,
@@ -23,7 +23,21 @@
     },
     "plugins": [
       "expo-font",
-      "expo-sqlite"
-    ]
+      "expo-sqlite",
+      "expo-router",
+      "expo-sharing",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/android-icon-foreground.png",
+          "imageWidth": 220,
+          "backgroundColor": "#0f3d2e"
+        }
+      ]
+    ],
+    "scheme": "udhaarkhata",
+    "experiments": {
+      "typedRoutes": true
+    }
   }
 }

@@ -1,4 +1,4 @@
-import { formatRupees } from '../money';
+import { formatRupees, shortAmount } from '../money';
 
 test.each([
   [0, 'Rs 0'],
@@ -9,4 +9,16 @@ test.each([
   [-0.2, 'Rs 0'],
 ])('formatRupees(%d) is %s', (amount, expected) => {
   expect(formatRupees(amount)).toBe(expected);
+});
+
+test.each([
+  [0, '0'],
+  [800, '800'],
+  [8050, '8.1k'],
+  [9000, '9k'],
+  [46_700, '47k'],
+  [999_700, '1m'],
+  [2_500_000, '2.5m'],
+])('shortAmount(%d) is %s', (amount, expected) => {
+  expect(shortAmount(amount)).toBe(expected);
 });

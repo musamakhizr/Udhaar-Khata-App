@@ -1,40 +1,109 @@
-import { formatRupees } from './money';
+import type { Day } from '../kit/logic/calendar';
 
-export type Person = {
+export type Person = { id: number; name: string; /** Optional, as it was typed. */ phone: string };
+
+export type Entry = {
   id: number;
-  name: string;
+  personId: number;
+  /** gave: money or goods went to this person. got: something came back, or you took it. */
+  direction: 'gave' | 'got';
+  /** Whole rupees, always above zero. */
+  amount: number;
   note: string;
-  /** Whole rupees. Above zero: this person owes you. Below zero: you owe them. Never zero. */
+  day: Day;
+};
+
+/** One person with everything between you two. */
+export type Account = {
+  person: Person;
+  /** The newest first. */
+  entries: Entry[];
+  /** Above zero: this person owes you. Below zero: you owe them. Zero: settled. */
   balance: number;
 };
 
-export type Entry = { name: string; amount: number; note: string; direction: 'gave' | 'took' };
+export type Totals = { owedToYou: number; youOwe: number; /** How many people owe you. */ debtors: number };
 
-export type Totals = { owedToYou: number; youOwe: number };
+const signed = ({ direction, amount }: Pick<Entry, 'direction' | 'amount'>) => (direction === 'gave' ? amount : -amount);
 
-export function totals(people: Pick<Person, 'balance'>[]): Totals {
-  let owedToYou = 0;
-  let youOwe = 0;
-  for (const { balance } of people) {
-    if (balance > 0) owedToYou += balance;
-    else youOwe -= balance;
+export function balanceOf(entries: Pick<Entry, 'direction' | 'amount'>[]): number {
+  return entries.reduce((sum, entry) => sum + signed(entry), 0);
+}
+
+const newestFirst = (a: Entry, b: Entry) => b.day.localeCompare(a.day) || b.id - a.id;
+
+export function makeAccounts(people: Person[], entries: Entry[]): Account[] {
+  const byPerson = new Map<number, Entry[]>(people.map((person) => [person.id, []]));
+  for (const entry of entries) byPerson.get(entry.personId)?.push(entry);
+  return people.map((person) => {
+    const own = byPerson.get(person.id)!.sort(newestFirst);
+    return { person, entries: own, balance: balanceOf(own) };
+  });
+}
+
+export function totals(accounts: Pick<Account, 'balance'>[]): Totals {
+  const sums = { owedToYou: 0, youOwe: 0, debtors: 0 };
+  for (const { balance } of accounts) {
+    if (balance > 0) {
+      sums.owedToYou += balance;
+      sums.debtors += 1;
+    } else if (balance < 0) {
+      sums.youOwe -= balance;
+    }
   }
-  return { owedToYou, youOwe };
+  return sums;
 }
 
-/**
- * What a person's row looks like after a new entry. `null` means the account is settled
- * and the person leaves the list. A note that was typed replaces the old one.
- */
-export function applyEntry(current: Pick<Person, 'balance' | 'note'> | null, entry: Entry): Pick<Person, 'balance' | 'note'> | null {
-  const change = entry.direction === 'gave' ? entry.amount : -entry.amount;
-  const balance = (current?.balance ?? 0) + change;
-  if (balance === 0) return null;
-  const firstNote = entry.direction === 'gave' ? 'You gave' : 'You took';
-  return { balance, note: entry.note || current?.note || firstNote };
+export type Filter = 'open' | 'they owe' | 'you owe' | 'settled';
+export type Order = 'latest' | 'largest' | 'quiet' | 'name';
+
+/** Settled people have their own place, so the daily list stays short. A search looks at names and notes. */
+export function filterAccounts(accounts: Account[], filter: Filter, search: string): Account[] {
+  const words = search.trim().toLowerCase();
+  return accounts.filter(({ person, entries, balance }) => {
+    const fits = { open: balance !== 0, 'they owe': balance > 0, 'you owe': balance < 0, settled: balance === 0 }[filter];
+    return fits && (!words || [person.name, ...entries.map(({ note }) => note)].some((text) => text.toLowerCase().includes(words)));
+  });
 }
 
-/** A polite message for someone who owes you. */
-export function reminderMessage(person: Pick<Person, 'name' | 'balance'>): string {
-  return `Assalam o alaikum ${person.name}! A small reminder about ${formatRupees(person.balance)}. Please send it when it is easy for you. Thank you!`;
+export function sortAccounts(accounts: Account[], order: Order): Account[] {
+  const last = ({ entries }: Account) => entries[0]?.day ?? '';
+  const lastId = ({ entries, person }: Account) => entries[0]?.id ?? person.id;
+  const compare: Record<Order, (a: Account, b: Account) => number> = {
+    latest: (a, b) => last(b).localeCompare(last(a)) || lastId(b) - lastId(a),
+    largest: (a, b) => Math.abs(b.balance) - Math.abs(a.balance),
+    quiet: (a, b) => last(a).localeCompare(last(b)) || lastId(a) - lastId(b),
+    name: (a, b) => a.person.name.localeCompare(b.person.name),
+  };
+  return [...accounts].sort(compare[order]);
+}
+
+/** The same name in other capitals is the same person. */
+export function findByName(accounts: Account[], name: string): Account | undefined {
+  const wanted = name.trim().toLowerCase();
+  return accounts.find(({ person }) => person.name.toLowerCase() === wanted);
+}
+
+/** People to choose from while a name is typed. Without a name: the ones with the latest entries. */
+export function suggestPeople(accounts: Account[], text: string, most = 4): Account[] {
+  const words = text.trim().toLowerCase();
+  return sortAccounts(accounts, 'latest').filter(({ person }) => person.name.toLowerCase().includes(words)).slice(0, most);
+}
+
+export type EntryProblem = { field: 'name' | 'amount'; text: string };
+
+/** Far above every khata, and safe to add up. */
+const MOST = 1_000_000_000;
+
+export function entryProblem(name: string, amount: number): EntryProblem | null {
+  if (!name.trim()) return { field: 'name', text: 'Please write a name.' };
+  if (!(amount > 0)) return { field: 'amount', text: 'Please write an amount.' };
+  if (amount > MOST) return { field: 'amount', text: 'This amount is too large.' };
+  return null;
+}
+
+/** The entry that brings an account to zero. */
+export function settlingEntry(account: Account, day: Day): Omit<Entry, 'id'> {
+  const { person, balance } = account;
+  return { personId: person.id, direction: balance > 0 ? 'got' : 'gave', amount: Math.abs(balance), note: 'All paid', day };
 }
